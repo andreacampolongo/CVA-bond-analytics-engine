@@ -62,15 +62,37 @@ market_price ──────────────────────�
 
 ```bash
 python -m venv .venv
-./.venv/Scripts/pip install -e ".[dev]"   # Windows
-# source .venv/bin/activate && pip install -e ".[dev]"  # macOS/Linux
+./.venv/Scripts/pip install -e ".[dev,app]"   # Windows
+# source .venv/bin/activate && pip install -e ".[dev,app]"  # macOS/Linux
 
 # run the test suite
 ./.venv/Scripts/python -m pytest
 
 # run the end-to-end demo (prints a report, saves plots to examples/output/)
 ./.venv/Scripts/python examples/run_demo.py
+
+# launch the Streamlit dashboard
+./.venv/Scripts/streamlit run app/Home.py
 ```
+
+## Front-end (Streamlit)
+
+`app/` is a 5-panel Streamlit dashboard on top of the backend above, with no
+duplicated financial logic — every panel calls straight into `cva_engine.*`:
+
+| Panel | What it does |
+|---|---|
+| Home | Overview and navigation. |
+| Bond Input | Issuer, coupon, maturity, frequency, face value, market price, credit spread/rating; "Validate Bond" runs `data_interface.validate_bond_spec`. |
+| Benchmark Curve | Risk-free (bundled `data/sample_curve.csv`), issuer (falls back to risk-free — no live source yet), or a custom CSV upload; "Build Curve" runs `curve_builder.bootstrap_zero_curve`. |
+| Simulation Settings | Hull-White `a`/`sigma`, Monte Carlo path count, time step; "Run Simulation" runs the full pricing → exposure → CVA → mispricing pipeline. |
+| Results Dashboard | Curve comparison, valuation (fair value with/without CVA vs. market price), expected exposure profile, a per-time-step CVA breakdown (`cva_module.cva_breakdown`), and the strategy suggestion. |
+
+Two spec items aren't implemented in the backend yet and are handled
+transparently in the UI rather than faked: selecting "Issuer curve" shows a
+fallback notice (needs `data_interface.fetch_live_curve`), and selecting
+"CIR-style"/"Simple short-rate model" shows a fallback notice (only
+Hull-White is implemented).
 
 ## Example usage
 
@@ -109,7 +131,9 @@ Unit tests live in `tests/`, one file per module, covering: curve bootstrap
 round-trip consistency, Hull-White Monte Carlo mean matching the forward
 curve and exact reproduction of the input curve at t=0, bond pricing against
 hand-computed cases, survival-curve monotonicity, a hand-verified CVA
-calculation, and mispricing signal logic.
+calculation, and mispricing signal logic. `tests/test_app_smoke.py` uses
+`streamlit.testing.v1.AppTest` to drive the full Streamlit flow (Bond Input →
+Benchmark Curve → Simulation Settings → Results Dashboard) headlessly.
 
 ```bash
 ./.venv/Scripts/python -m pytest -q
