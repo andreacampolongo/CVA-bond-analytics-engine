@@ -1,0 +1,17 @@
+{
+  "_comment": "Illustrative corporate bond with a widening CDS spread, similar in spirit to the Oracle CDS-widening scenario referenced in the project brief. Not real market data.",
+  "face_value": 100.0,
+  "coupon_rate": 0.045,
+  "coupon_freq": 2,
+  "issue_date": "2023-01-15",
+  "maturity_date": "2033-01-15",
+  "day_count": "30/360",
+  "market_price": 94.5,
+  "recovery_rate": 0.4,
+  "credit_spreads": {
+    "1": 0.009,
+    "2": 0.013,
+    "5": 0.019,
+    "10": 0.024
+  }
+}
