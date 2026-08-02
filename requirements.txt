@@ -4,3 +4,4 @@ pandas>=2.1
 matplotlib>=3.8
 pytest>=7.4
 streamlit>=1.38
+plotly>=5.22

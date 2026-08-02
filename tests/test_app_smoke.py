@@ -1,10 +1,10 @@
 """Smoke tests for the Streamlit front-end using streamlit.testing.v1.AppTest.
 
-Pages must be reached via ``switch_page`` from the ``Home`` entry point (not
-loaded standalone with ``AppTest.from_file("app/pages/...")``): Streamlit's
-page-link registry is only populated when navigation starts from the app's
-main script, matching how a real user reaches these pages via
-``streamlit run app/Home.py``.
+The app is a single script (``app/Home.py``) with a top nav bar built from
+native ``st.tabs()``: every tab's body executes on every rerun (Streamlit
+tabs are a client-side show/hide over content that's always computed), so
+all buttons across all tabs coexist in one ``AppTest`` run and must be
+looked up by label rather than by page navigation.
 """
 
 from pathlib import Path
@@ -15,6 +15,13 @@ from streamlit.testing.v1 import AppTest
 APP_HOME = str(Path(__file__).resolve().parents[1] / "app" / "Home.py")
 
 
+def _find_button(at: AppTest, label: str):
+    for b in at.button:
+        if b.label == label:
+            return b
+    raise AssertionError(f"button {label!r} not found; have {[b.label for b in at.button]}")
+
+
 @pytest.fixture
 def app():
     at = AppTest.from_file(APP_HOME, default_timeout=60)
@@ -22,50 +29,49 @@ def app():
     return at
 
 
-def test_home_page_loads_without_exception(app):
+def test_home_loads_without_exception(app):
     assert not app.exception
-    assert app.title[0].value == "CVA Bond Analytics Engine"
+    assert any("CVA" in m.value for m in app.markdown)
 
 
-def test_bond_input_guard_free_and_validates(app):
-    app.switch_page("pages/1_Bond_Input.py")
-    app.run()
-    assert not app.exception
+def test_guarded_tabs_show_instructions_before_prerequisites(app):
+    # Benchmark Curve / Simulation Settings / Results Dashboard all guard on
+    # earlier steps; fresh state means none of their action buttons exist yet.
+    labels = {b.label for b in app.button}
+    assert "Build Curve" not in labels
+    assert "Run Simulation" not in labels
+    assert any("Bond Input" in e.value for e in app.error)
 
-    app.button[0].click().run()  # "Validate Bond" with default field values
+
+def test_bond_input_validates_with_default_values(app):
+    _find_button(app, "Validate Bond").click().run()
     assert not app.exception
     assert app.session_state["bond_validated"] is True
 
 
-def test_benchmark_curve_shows_guard_when_bond_not_validated():
-    at = AppTest.from_file(APP_HOME, default_timeout=60)
-    at.run()
-    at.switch_page("pages/2_Benchmark_Curve.py")
-    at.run()
-    assert not at.exception
-    assert any("Bond Input" in e.value for e in at.error)
-
-
 def test_full_pipeline_flow_reaches_results_dashboard(app):
-    app.switch_page("pages/1_Bond_Input.py")
-    app.run()
-    app.button[0].click().run()  # Validate Bond
+    _find_button(app, "Validate Bond").click().run()
     assert not app.exception
 
-    app.switch_page("pages/2_Benchmark_Curve.py")
-    app.run()
-    app.button[0].click().run()  # Build Curve (risk-free, default radio option)
+    _find_button(app, "Build Curve").click().run()
     assert not app.exception
     assert app.session_state["zero_curve"] is not None
 
-    app.switch_page("pages/3_Simulation_Settings.py")
-    app.run()
-    app.button[0].click().run()  # Run Simulation
+    _find_button(app, "Run Simulation").click().run()
     assert not app.exception
     assert app.session_state["simulation_done"] is True
 
-    app.switch_page("pages/4_Results_Dashboard.py")
-    app.run()
+    # Results Dashboard KPI cards are rendered as raw HTML (st.markdown), not
+    # st.metric, so check the underlying session-state values instead.
+    assert app.session_state["cva_total"] is not None
+    assert app.session_state["mispricing_result"] is not None
+
+
+def test_reset_button_clears_session_state(app):
+    _find_button(app, "Validate Bond").click().run()
+    assert app.session_state["bond_validated"] is True
+
+    _find_button(app, "↺ Reset").click().run()
     assert not app.exception
-    metric_labels = {m.label for m in app.metric}
-    assert {"Fair value (no CVA)", "Fair value (with CVA)", "Market price", "Total CVA"} <= metric_labels
+    assert app.session_state["bond_validated"] is False
+    assert app.session_state["zero_curve"] is None

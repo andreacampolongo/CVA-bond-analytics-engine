@@ -77,22 +77,33 @@ python -m venv .venv
 
 ## Front-end (Streamlit)
 
-`app/` is a 5-panel Streamlit dashboard on top of the backend above, with no
-duplicated financial logic — every panel calls straight into `cva_engine.*`:
+`app/` is a single-page Streamlit dashboard (`app/Home.py`) on top of the
+backend above, with no duplicated financial logic — every tab calls straight
+into `cva_engine.*`. Navigation is a top nav bar built from native
+`st.tabs()` (CSS-styled), not the default left sidebar, and the visual
+system (dark navy palette, KPI cards, status pills, Plotly chart styling) is
+ported from an earlier project's dashboard for a consistent, professional
+buy-side look:
 
-| Panel | What it does |
+| Tab | What it does |
 |---|---|
-| Home | Overview and navigation. |
+| Overview | Description and a pipeline-status readout (Bond Input / Benchmark Curve / Simulation, plus the final classification once available). |
 | Bond Input | Issuer, coupon, maturity, frequency, face value, market price, credit spread/rating; "Validate Bond" runs `data_interface.validate_bond_spec`. |
 | Benchmark Curve | Risk-free (bundled `data/sample_curve.csv`), issuer (falls back to risk-free — no live source yet), or a custom CSV upload; "Build Curve" runs `curve_builder.bootstrap_zero_curve`. |
 | Simulation Settings | Hull-White `a`/`sigma`, Monte Carlo path count, time step; "Run Simulation" runs the full pricing → exposure → CVA → mispricing pipeline. |
 | Results Dashboard | Curve comparison, valuation (fair value with/without CVA vs. market price), expected exposure profile, a per-time-step CVA breakdown (`cva_module.cva_breakdown`), and the strategy suggestion. |
 
-Two spec items aren't implemented in the backend yet and are handled
-transparently in the UI rather than faked: selecting "Issuer curve" shows a
-fallback notice (needs `data_interface.fetch_live_curve`), and selecting
-"CIR-style"/"Simple short-rate model" shows a fallback notice (only
-Hull-White is implemented).
+A "↺ Reset" button in the top bar clears all session state back to
+defaults. Two spec items aren't implemented in the backend yet and are
+handled transparently in the UI rather than faked: selecting "Issuer curve"
+shows a fallback notice (needs `data_interface.fetch_live_curve`), and
+selecting "CIR-style"/"Simple short-rate model" shows a fallback notice
+(only Hull-White is implemented).
+
+Charts on the dashboard use Plotly (`app/charts.py`), styled independently
+from the backend's own `reporting.py` (which stays on matplotlib for the
+static `examples/run_demo.py` CLI output) — the two are presentation-layer
+choices for different consumers, not duplicated logic.
 
 ## Example usage
 
