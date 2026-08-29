@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cva_engine.curve_builder import ZeroCurve, discount_factor
-from cva_engine.data_interface import CreditInputs
+from xva_engine.curve_builder import ZeroCurve, discount_factor
+from xva_engine.data_interface import CreditInputs
 
 
 def hazard_rate_from_spread(spread: float, recovery_rate: float) -> float:

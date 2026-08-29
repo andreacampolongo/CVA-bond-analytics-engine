@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cva_engine.curve_builder import ZeroCurve, instantaneous_forward
+from xva_engine.curve_builder import ZeroCurve, instantaneous_forward
 
 
 @dataclass(frozen=True)

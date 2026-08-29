@@ -1,8 +1,8 @@
-# CVA Bond Analytics Engine
+# XVA Engine
 
-A modular Python engine that detects bond mispricing by combining benchmark
-curve construction, stochastic interest-rate simulation, pathwise bond
-valuation, counterparty credit risk adjustment (CVA), and strategy
+A modular Python engine that prices a bond's full XVA suite (CVA, DVA, FVA,
+MVA, KVA) and detects mispricing by combining benchmark curve construction,
+stochastic interest-rate simulation, pathwise bond valuation, and strategy
 suggestion based on valuation gaps.
 
 Recent market events (e.g. CDS spreads widening faster than the
@@ -19,10 +19,10 @@ par yields ──▶ curve_builder ──▶ ZeroCurve
                           simulated short-rate paths
                                      │
                                      ▼
-bond_spec ──▶ bond_pricing ──▶ exposure_engine ──▶ EE(t)
+bond_spec ──▶ bond_pricing ──▶ exposure_engine ──▶ EE(t) / ENE(t)
                                                       │
 credit_spreads ──▶ credit_model ──▶ SurvivalCurve      │
-                                     └────────▶ cva_module ──▶ CVA
+                                     └────────▶ xva/suite ──▶ CVA/DVA/FVA/MVA/KVA
                                                               │
 market_price ──────────────────────▶ mispricing_engine ◀─────┘
                                             │
@@ -38,18 +38,28 @@ market_price ──────────────────────�
 | `curve_builder.py` | Bootstrap a zero-coupon curve from par yields; discount factors, zero rates, instantaneous forwards. |
 | `rate_model.py` | One-factor Hull-White short-rate model calibrated to the initial curve; Monte Carlo path simulation; closed-form zero-coupon bond pricing. |
 | `bond_pricing.py` | Cashflow schedule construction; deterministic and pathwise PV; yield to maturity; modified duration/convexity. |
-| `credit_model.py` | CDS-spread-to-hazard-rate conversion; survival curve. |
-| `exposure_engine.py` | Pathwise repricing along simulated paths; expected exposure profile EE(t). |
-| `cva_module.py` | Discrete CVA formula from EE(t), survival curve and discount curve. |
-| `mispricing_engine.py` | Compare market price to model fair value (with/without CVA); BUY/SELL/HOLD signal and strategy text. |
+| `credit_model.py` | CDS-spread-to-hazard-rate conversion; survival curve (reused for both the counterparty's and the bank's own credit). |
+| `exposure_engine.py` | Pathwise repricing along simulated paths; `expected_exposure` (EE(t)) and `expected_negative_exposure` (ENE(t)). |
+| `xva/cva.py` | Discrete CVA formula from EE(t), counterparty survival curve and discount curve. |
+| `xva/dva.py` | Discrete DVA formula from ENE(t) and the bank's *own* survival curve — the mirror of CVA. |
+| `xva/fva.py` | Funding cost/benefit on net (EE − \|ENE\|) exposure at a flat funding spread. |
+| `xva/mva.py` | Funding cost of a simplified initial-margin proxy (flat multiple of EE(t) — not a real SIMM model). |
+| `xva/kva.py` | Cost of a simplified regulatory-capital proxy (flat fraction of EE(t) — not a real SA-CCR model). |
+| `xva/suite.py` | Orchestrator: runs the shared simulation once and returns all five adjustments — the single entry point for external callers. |
+| `mispricing_engine.py` | Compare market price to model fair value (net of any XVA adjustment); BUY/SELL/HOLD signal and strategy text. |
 | `reporting.py` | Curve/exposure/valuation plots and a human-readable report. |
 
-## Design notes / known simplifications (v1)
+Every `xva/*.py` module stays independently importable (e.g.
+`from xva_engine.xva.dva import compute_dva`) for a caller that only wants
+one adjustment; `xva/suite.py` is there for a caller (or a future API layer)
+that wants the whole suite computed together off one Monte Carlo run.
+
+## Design notes / known simplifications
 
 - **Data**: curves and credit spreads are supplied manually (dict/CSV), not
   fetched live. `data_interface.fetch_live_curve` defines the contract a
-  future integration (e.g. FRED Treasury yields) must satisfy so no
-  downstream module would need to change.
+  future integration (e.g. FRED or US Treasury Treasury yields) must satisfy
+  so no downstream module would need to change.
 - **Hull-White calibration**: mean reversion `a` and volatility `sigma` are
   manual inputs (`HullWhiteModel.from_manual_params`). Calibrating them to
   market cap/swaption prices (`HullWhiteModel.from_market_calibration`) is
@@ -57,6 +67,11 @@ market_price ──────────────────────�
   this engine beyond a demo.
 - **Credit model**: hazard rates are approximated from CDS-equivalent
   spreads as `h = spread / (1 - recovery_rate)`.
+- **MVA/KVA proxies**: no real SIMM (initial margin) or SA-CCR (regulatory
+  capital) model exists. `xva.mva.approximate_initial_margin` and
+  `xva.kva.approximate_regulatory_capital` are explicit, simplified
+  proxies (flat multiples of EE(t)), documented as such rather than
+  presented as regulatory-grade figures.
 
 ## Quickstart
 
@@ -79,7 +94,7 @@ python -m venv .venv
 
 `app/` is a single-page Streamlit dashboard (`app/Home.py`) on top of the
 backend above, with no duplicated financial logic — every tab calls straight
-into `cva_engine.*`. Navigation is a top nav bar built from native
+into `xva_engine.*`. Navigation is a top nav bar built from native
 `st.tabs()` (CSS-styled), not the default left sidebar, and the visual
 system (dark navy palette, KPI cards, status pills, Plotly chart styling) is
 ported from an earlier project's dashboard for a consistent, professional
@@ -91,7 +106,9 @@ buy-side look:
 | Bond Input | Issuer, coupon, maturity, frequency, face value, market price, credit spread/rating; "Validate Bond" runs `data_interface.validate_bond_spec`. |
 | Benchmark Curve | Risk-free (bundled `data/sample_curve.csv`), issuer (falls back to risk-free — no live source yet), or a custom CSV upload; "Build Curve" runs `curve_builder.bootstrap_zero_curve`. |
 | Simulation Settings | Hull-White `a`/`sigma`, Monte Carlo path count, time step; "Run Simulation" runs the full pricing → exposure → CVA → mispricing pipeline. |
-| Results Dashboard | Curve comparison, valuation (fair value with/without CVA vs. market price), expected exposure profile, a per-time-step CVA breakdown (`cva_module.cva_breakdown`), and the strategy suggestion. |
+| Results Dashboard | Curve comparison, valuation (fair value with/without CVA vs. market price), expected exposure profile, a per-time-step CVA breakdown (`xva.cva.cva_breakdown`), and the strategy suggestion. |
+
+The dashboard currently only wires up CVA end-to-end (DVA/FVA/MVA/KVA exist in the backend as of this round but aren't in the UI yet — a follow-up).
 
 A "↺ Reset" button in the top bar clears all session state back to
 defaults. Two spec items aren't implemented in the backend yet and are
@@ -107,16 +124,18 @@ choices for different consumers, not duplicated logic.
 
 ## Example usage
 
+Single adjustment (CVA only), same shape as before:
+
 ```python
 from datetime import date
-from cva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_dict
-from cva_engine.curve_builder import bootstrap_zero_curve
-from cva_engine.rate_model import HullWhiteModel
-from cva_engine.bond_pricing import build_cashflow_schedule, price_bond
-from cva_engine.credit_model import build_credit_curve
-from cva_engine.exposure_engine import compute_exposure_profile, expected_exposure
-from cva_engine.cva_module import compute_cva
-from cva_engine.mispricing_engine import fair_value, detect_mispricing, suggest_strategy
+from xva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_dict
+from xva_engine.curve_builder import bootstrap_zero_curve
+from xva_engine.rate_model import HullWhiteModel
+from xva_engine.bond_pricing import build_cashflow_schedule, price_bond
+from xva_engine.credit_model import build_credit_curve
+from xva_engine.exposure_engine import compute_value_profile, expected_exposure
+from xva_engine.xva.cva import compute_cva
+from xva_engine.mispricing_engine import fair_value, detect_mispricing, suggest_strategy
 
 curve = bootstrap_zero_curve(load_curve_from_dict({1: 0.03, 5: 0.038, 10: 0.042}))
 
@@ -126,14 +145,30 @@ model_price = price_bond(cashflows, curve)
 
 hw = HullWhiteModel.from_manual_params(curve, a=0.1, sigma=0.01)
 time_grid, paths = hw.simulate_paths(n_paths=5000, n_steps=40, T=cashflows[-1].time, seed=42)
-ee = expected_exposure(compute_exposure_profile(bond, hw, paths, time_grid))
+ee = expected_exposure(compute_value_profile(bond, hw, paths, time_grid))
 
 survival = build_credit_curve(CreditInputs(recovery_rate=0.4, flat_spread=0.02))
 cva = compute_cva(ee, time_grid, survival, curve, lgd=0.6)
 
-fv = fair_value(bond, curve, cva=cva)
+fv = fair_value(bond, curve, xva_adjustment=cva)
 result = detect_mispricing(market_price=94.5, fair_value=fv)
 print(suggest_strategy(result))
+```
+
+Full XVA suite in one call:
+
+```python
+from xva_engine.xva.suite import compute_xva_suite
+
+result = compute_xva_suite(
+    bond, curve, hw, paths, time_grid,
+    counterparty_credit=CreditInputs(recovery_rate=0.4, flat_spread=0.02),
+    own_credit=CreditInputs(recovery_rate=0.45, flat_spread=0.008),
+    funding_spread=0.005,
+    capital_hurdle_rate=0.08,
+)
+print(result.cva, result.dva, result.fva, result.mva, result.kva, result.total_adjustment)
+fv = fair_value(bond, curve, xva_adjustment=result.total_adjustment)
 ```
 
 ## Testing
@@ -141,10 +176,12 @@ print(suggest_strategy(result))
 Unit tests live in `tests/`, one file per module, covering: curve bootstrap
 round-trip consistency, Hull-White Monte Carlo mean matching the forward
 curve and exact reproduction of the input curve at t=0, bond pricing against
-hand-computed cases, survival-curve monotonicity, a hand-verified CVA
-calculation, and mispricing signal logic. `tests/test_app_smoke.py` uses
-`streamlit.testing.v1.AppTest` to drive the full Streamlit flow (Bond Input →
-Benchmark Curve → Simulation Settings → Results Dashboard) headlessly.
+hand-computed cases, survival-curve monotonicity, hand-verified CVA/DVA/FVA/
+MVA/KVA calculations (`test_xva_*.py`), suite-level consistency
+(`test_xva_suite.py`), and mispricing signal logic. `tests/test_app_smoke.py`
+uses `streamlit.testing.v1.AppTest` to drive the full Streamlit flow (Bond
+Input → Benchmark Curve → Simulation Settings → Results Dashboard)
+headlessly.
 
 ```bash
 ./.venv/Scripts/python -m pytest -q
@@ -155,5 +192,10 @@ Benchmark Curve → Simulation Settings → Results Dashboard) headlessly.
 - Live data integration (`data_interface.fetch_live_curve`)
 - Hull-White calibration from cap/swaption prices
   (`rate_model.HullWhiteModel.from_market_calibration`)
-- CVA sensitivities (IR01, CS01) via bump-and-reprice
-- Front-end / dashboard on top of this backend
+- Real IM/capital models to replace the MVA/KVA proxies (SIMM, SA-CCR)
+- XVA sensitivities (IR01, CS01) via bump-and-reprice
+- DVA/FVA/MVA/KVA in the Streamlit dashboard (backend-only so far)
+- A FastAPI service wrapping `xva.suite.compute_xva_suite` as a versioned,
+  authenticated HTTP API, so this engine is pluggable into other
+  products (e.g. RAH) as a standalone dependency rather than a library
+  import

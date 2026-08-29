@@ -3,16 +3,16 @@ from datetime import date
 import numpy as np
 import pytest
 
-from cva_engine.bond_pricing import (
+from xva_engine.bond_pricing import (
     build_cashflow_schedule,
     bond_yield,
     duration_convexity,
     price_bond,
     price_bond_pathwise,
 )
-from cva_engine.curve_builder import bootstrap_zero_curve
-from cva_engine.data_interface import BondSpec, load_curve_from_dict
-from cva_engine.rate_model import HullWhiteModel
+from xva_engine.curve_builder import bootstrap_zero_curve
+from xva_engine.data_interface import BondSpec, load_curve_from_dict
+from xva_engine.rate_model import HullWhiteModel
 
 
 @pytest.fixture

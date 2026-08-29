@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from cva_engine.curve_builder import bootstrap_zero_curve, instantaneous_forward
-from cva_engine.data_interface import load_curve_from_dict
-from cva_engine.rate_model import HullWhiteModel
+from xva_engine.curve_builder import bootstrap_zero_curve, instantaneous_forward
+from xva_engine.data_interface import load_curve_from_dict
+from xva_engine.rate_model import HullWhiteModel
 
 
 @pytest.fixture

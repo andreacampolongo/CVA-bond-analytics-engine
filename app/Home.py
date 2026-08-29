@@ -4,7 +4,7 @@ Navigation is a top bar (native st.tabs(), CSS-styled) rather than the
 default sidebar; the dark palette and component patterns (topbar, KPI
 cards, status pills, Plotly styling) are ported from the RAH dashboard
 (Portfolio Construction_Project/app.py). All financial logic is delegated
-to ``cva_engine.*`` — this file only wires inputs to that backend and
+to ``xva_engine.*`` — this file only wires inputs to that backend and
 renders the results.
 """
 
@@ -34,15 +34,15 @@ from utils import (
     status_pill_html,
 )
 
-from cva_engine.bond_pricing import build_cashflow_schedule, duration_convexity, price_bond
-from cva_engine.credit_model import build_credit_curve
-from cva_engine.curve_builder import bootstrap_zero_curve, discount_factor, zero_rate
-from cva_engine.cva_module import cva_breakdown
-from cva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_csv, validate_bond_spec
-from cva_engine.exposure_engine import compute_exposure_profile, expected_exposure
-from cva_engine.mispricing_engine import BUY, SELL_OR_HEDGE, detect_mispricing, fair_value, suggest_strategy
-from cva_engine.rate_model import HullWhiteModel
-from cva_engine.reporting import generate_report
+from xva_engine.bond_pricing import build_cashflow_schedule, duration_convexity, price_bond
+from xva_engine.credit_model import build_credit_curve
+from xva_engine.curve_builder import bootstrap_zero_curve, discount_factor, zero_rate
+from xva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_csv, validate_bond_spec
+from xva_engine.exposure_engine import compute_value_profile, expected_exposure
+from xva_engine.mispricing_engine import BUY, SELL_OR_HEDGE, detect_mispricing, fair_value, suggest_strategy
+from xva_engine.rate_model import HullWhiteModel
+from xva_engine.reporting import generate_report
+from xva_engine.xva.cva import cva_breakdown
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 FREQ_MAP = {"Annual": 1, "Semiannual": 2, "Quarterly": 4}
@@ -71,8 +71,6 @@ TABS = ["Overview", "Bond Input", "Benchmark Curve", "Simulation Settings", "Res
 tab_objects = st.tabs(TABS)
 tab_map = {t: tab_objects[i] for i, t in enumerate(TABS)}
 
-# ═══════════════════════════════════════════════════════════════
-# OVERVIEW
 # ═══════════════════════════════════════════════════════════════
 # BOND INPUT
 # ═══════════════════════════════════════════════════════════════
@@ -241,7 +239,7 @@ with tab_map["Simulation Settings"]:
                 steps_per_year = 12 if time_step_choice == "Monthly" else 4
                 n_steps = max(int(round(maturity_years * steps_per_year)), 1)
                 time_grid, rate_paths = hw_model.simulate_paths(n_paths=n_paths, n_steps=n_steps, T=maturity_years, seed=42)
-                exposure = compute_exposure_profile(bond, hw_model, rate_paths, time_grid)
+                exposure = compute_value_profile(bond, hw_model, rate_paths, time_grid)
                 ee = expected_exposure(exposure)
 
                 survival_curve = build_credit_curve(credit_inputs)
@@ -249,7 +247,7 @@ with tab_map["Simulation Settings"]:
                 cva_legs = cva_breakdown(ee, time_grid, survival_curve, curve, lgd)
                 cva_total = sum(leg.contribution for leg in cva_legs)
 
-                fv_with_cva = fair_value(bond, curve, cva=cva_total)
+                fv_with_cva = fair_value(bond, curve, xva_adjustment=cva_total)
                 mispricing = detect_mispricing(market_price, fv_with_cva, threshold_pct=0.01)
                 strategy_text = suggest_strategy(mispricing)
 

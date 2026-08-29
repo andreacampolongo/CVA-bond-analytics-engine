@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from cva_engine.data_interface import (
+from xva_engine.data_interface import (
     BondSpec,
     CreditInputs,
     CurvePoint,

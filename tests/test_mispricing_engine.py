@@ -2,10 +2,10 @@ from datetime import date
 
 import pytest
 
-from cva_engine.bond_pricing import build_cashflow_schedule, price_bond
-from cva_engine.curve_builder import bootstrap_zero_curve
-from cva_engine.data_interface import BondSpec, load_curve_from_dict
-from cva_engine.mispricing_engine import (
+from xva_engine.bond_pricing import build_cashflow_schedule, price_bond
+from xva_engine.curve_builder import bootstrap_zero_curve
+from xva_engine.data_interface import BondSpec, load_curve_from_dict
+from xva_engine.mispricing_engine import (
     BUY,
     HOLD,
     SELL_OR_HEDGE,
@@ -40,7 +40,7 @@ def test_fair_value_without_cva_matches_price_bond(curve, bond):
 
 def test_fair_value_with_cva_reduces_price(curve, bond):
     fv_no_cva = fair_value(bond, curve)
-    fv_with_cva = fair_value(bond, curve, cva=1.5)
+    fv_with_cva = fair_value(bond, curve, xva_adjustment=1.5)
     assert fv_with_cva == pytest.approx(fv_no_cva - 1.5)
 
 

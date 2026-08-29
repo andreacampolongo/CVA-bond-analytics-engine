@@ -1,25 +1,28 @@
 """Compare a market price against the model fair value (with or without
-CVA) to detect mispricing and suggest a simple trading strategy.
+XVA) to detect mispricing and suggest a simple trading strategy.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from cva_engine.bond_pricing import build_cashflow_schedule, price_bond
-from cva_engine.curve_builder import ZeroCurve
-from cva_engine.data_interface import BondSpec
+from xva_engine.bond_pricing import build_cashflow_schedule, price_bond
+from xva_engine.curve_builder import ZeroCurve
+from xva_engine.data_interface import BondSpec
 
 BUY = "BUY"
 SELL_OR_HEDGE = "SELL_OR_HEDGE"
 HOLD = "HOLD"
 
 
-def fair_value(bond: BondSpec, curve: ZeroCurve, cva: float = 0.0) -> float:
-    """Model fair value = risk-free discounted price minus CVA (0.0 if the
-    counterparty is treated as risk-free)."""
+def fair_value(bond: BondSpec, curve: ZeroCurve, xva_adjustment: float = 0.0) -> float:
+    """Model fair value = risk-free discounted price minus the net XVA
+    adjustment (0.0 if the counterparty/funding/capital frictions are
+    ignored). ``xva_adjustment`` is subtracted, so pass a single CVA value,
+    or ``xva.suite.XvaSuiteResult.total_adjustment`` -- computed there as
+    ``-cva + dva - fva - mva - kva`` -- to net every adjustment in one go."""
     cashflows = build_cashflow_schedule(bond)
-    return price_bond(cashflows, curve) - cva
+    return price_bond(cashflows, curve) - xva_adjustment
 
 
 @dataclass(frozen=True)

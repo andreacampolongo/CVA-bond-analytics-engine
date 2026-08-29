@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from cva_engine.credit_model import build_credit_curve, hazard_rate_from_spread
-from cva_engine.data_interface import CreditInputs
+from xva_engine.credit_model import build_credit_curve, hazard_rate_from_spread
+from xva_engine.data_interface import CreditInputs
 
 
 def test_hazard_rate_from_spread_formula():

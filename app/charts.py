@@ -1,7 +1,7 @@
 """Plotly figure builders for the Streamlit dashboard, styled to match the
 RAH dashboard's dark theme (``plotly_dark`` template, navy backgrounds,
 accent-blue primary series). Presentation-only: reads the same data the
-backend (``cva_engine.curve_builder`` etc.) already produces, no financial
+backend (``xva_engine.curve_builder`` etc.) already produces, no financial
 logic lives here.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import plotly.graph_objects as go
 
-from cva_engine.curve_builder import ZeroCurve, zero_rate
+from xva_engine.curve_builder import ZeroCurve, zero_rate
 from utils import ACCENT, BG, GRID, MUTED, MUTED_2, ORANGE
 
 _LAYOUT_DEFAULTS = dict(

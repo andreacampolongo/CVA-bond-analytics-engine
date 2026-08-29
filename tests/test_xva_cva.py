@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from cva_engine.credit_model import build_credit_curve
-from cva_engine.curve_builder import ZeroCurve
-from cva_engine.cva_module import cva_breakdown, compute_cva
-from cva_engine.data_interface import CreditInputs
+from xva_engine.credit_model import build_credit_curve
+from xva_engine.curve_builder import ZeroCurve
+from xva_engine.data_interface import CreditInputs
+from xva_engine.xva.cva import cva_breakdown, compute_cva
 
 
 def test_compute_cva_matches_hand_calculation():

@@ -10,9 +10,9 @@ from __future__ import annotations
 import numpy as np
 from matplotlib.axes import Axes
 
-from cva_engine.curve_builder import ZeroCurve, zero_rate
-from cva_engine.data_interface import BondSpec
-from cva_engine.mispricing_engine import MispricingResult
+from xva_engine.curve_builder import ZeroCurve, zero_rate
+from xva_engine.data_interface import BondSpec
+from xva_engine.mispricing_engine import MispricingResult
 
 
 def plot_curve(curve: ZeroCurve, ax: Axes | None = None, n_points: int = 200) -> Axes:

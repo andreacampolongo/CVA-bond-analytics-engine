@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import brentq
 
-from cva_engine.data_interface import CurvePoint, validate_curve
+from xva_engine.data_interface import CurvePoint, validate_curve
 
 
 @dataclass(frozen=True)

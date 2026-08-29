@@ -12,9 +12,9 @@ from datetime import date
 import numpy as np
 from scipy.optimize import brentq
 
-from cva_engine.curve_builder import ZeroCurve
-from cva_engine.data_interface import BondSpec, validate_bond_spec
-from cva_engine.rate_model import HullWhiteModel
+from xva_engine.curve_builder import ZeroCurve
+from xva_engine.data_interface import BondSpec, validate_bond_spec
+from xva_engine.rate_model import HullWhiteModel
 
 
 @dataclass(frozen=True)

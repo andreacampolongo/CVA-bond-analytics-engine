@@ -8,8 +8,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cva_engine.credit_model import SurvivalCurve
-from cva_engine.curve_builder import ZeroCurve
+from xva_engine.credit_model import SurvivalCurve
+from xva_engine.curve_builder import ZeroCurve
+from xva_engine.xva._shared import discrete_default_pv
 
 
 @dataclass(frozen=True)
@@ -43,29 +44,19 @@ def cva_breakdown(
     separately so callers (e.g. a UI results table) can show the
     incremental contribution of each time step.
     """
-    if not (0.0 <= lgd <= 1.0):
-        raise ValueError(f"lgd must be in [0, 1], got {lgd}")
-    if len(expected_exposure) != len(time_grid):
-        raise ValueError("expected_exposure and time_grid must have the same length")
-
-    legs = []
-    for i in range(1, len(time_grid)):
-        t_prev, t = float(time_grid[i - 1]), float(time_grid[i])
-        default_prob = survival_curve.survival_prob(t_prev) - survival_curve.survival_prob(t)
-        discount_factor = discount_curve.discount_factor(t)
-        contribution = lgd * expected_exposure[i] * default_prob * discount_factor
-        legs.append(
-            CvaLeg(
-                t_start=t_prev,
-                t_end=t,
-                expected_exposure=float(expected_exposure[i]),
-                default_prob=float(default_prob),
-                discount_factor=float(discount_factor),
-                lgd=lgd,
-                contribution=float(contribution),
-            )
+    legs = discrete_default_pv(expected_exposure, time_grid, survival_curve, discount_curve, lgd)
+    return [
+        CvaLeg(
+            t_start=leg.t_start,
+            t_end=leg.t_end,
+            expected_exposure=leg.exposure,
+            default_prob=leg.default_prob,
+            discount_factor=leg.discount_factor,
+            lgd=leg.lgd,
+            contribution=leg.contribution,
         )
-    return legs
+        for leg in legs
+    ]
 
 
 def compute_cva(

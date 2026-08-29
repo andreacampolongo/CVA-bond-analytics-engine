@@ -15,20 +15,20 @@ import matplotlib
 matplotlib.use("Agg")  # headless-safe; plots are saved to files, not shown
 import matplotlib.pyplot as plt
 
-from cva_engine.bond_pricing import build_cashflow_schedule, duration_convexity, price_bond
-from cva_engine.credit_model import build_credit_curve
-from cva_engine.curve_builder import bootstrap_zero_curve
-from cva_engine.cva_module import compute_cva
-from cva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_csv
-from cva_engine.exposure_engine import compute_exposure_profile, expected_exposure
-from cva_engine.mispricing_engine import detect_mispricing, fair_value, suggest_strategy
-from cva_engine.rate_model import HullWhiteModel
-from cva_engine.reporting import (
+from xva_engine.bond_pricing import build_cashflow_schedule, duration_convexity, price_bond
+from xva_engine.credit_model import build_credit_curve
+from xva_engine.curve_builder import bootstrap_zero_curve
+from xva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_csv
+from xva_engine.exposure_engine import compute_value_profile, expected_exposure
+from xva_engine.mispricing_engine import detect_mispricing, fair_value, suggest_strategy
+from xva_engine.rate_model import HullWhiteModel
+from xva_engine.reporting import (
     generate_report,
     plot_curve,
     plot_exposure_profile,
     plot_valuation_comparison,
 )
+from xva_engine.xva.cva import compute_cva
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
@@ -77,7 +77,7 @@ def main() -> None:
     time_grid, rate_paths = hw_model.simulate_paths(
         n_paths=N_MC_PATHS, n_steps=n_steps, T=maturity_years, seed=42
     )
-    exposure = compute_exposure_profile(bond, hw_model, rate_paths, time_grid)
+    exposure = compute_value_profile(bond, hw_model, rate_paths, time_grid)
     ee = expected_exposure(exposure)
 
     # 5. Credit curve and CVA
@@ -90,7 +90,7 @@ def main() -> None:
     cva = compute_cva(ee, time_grid, survival_curve, curve, lgd)
 
     # 6. Mispricing detection vs. the CVA-adjusted fair value
-    fv_with_cva = fair_value(bond, curve, cva=cva)
+    fv_with_cva = fair_value(bond, curve, xva_adjustment=cva)
     mispricing = detect_mispricing(market_price, fv_with_cva, threshold_pct=0.01)
     strategy = suggest_strategy(mispricing)
 

@@ -7,11 +7,11 @@ matplotlib.use("Agg")  # headless backend for tests
 import numpy as np
 from matplotlib.axes import Axes
 
-from cva_engine.credit_model import build_credit_curve
-from cva_engine.curve_builder import bootstrap_zero_curve
-from cva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_dict
-from cva_engine.mispricing_engine import detect_mispricing, suggest_strategy
-from cva_engine.reporting import (
+from xva_engine.credit_model import build_credit_curve
+from xva_engine.curve_builder import bootstrap_zero_curve
+from xva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_dict
+from xva_engine.mispricing_engine import detect_mispricing, suggest_strategy
+from xva_engine.reporting import (
     generate_report,
     plot_curve,
     plot_exposure_profile,

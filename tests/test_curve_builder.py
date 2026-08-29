@@ -1,14 +1,14 @@
 import numpy as np
 import pytest
 
-from cva_engine.curve_builder import (
+from xva_engine.curve_builder import (
     ZeroCurve,
     bootstrap_zero_curve,
     discount_factor,
     instantaneous_forward,
     zero_rate,
 )
-from cva_engine.data_interface import load_curve_from_dict
+from xva_engine.data_interface import load_curve_from_dict
 
 
 def reprice_par_bond(curve: ZeroCurve, tenor: float, coupon: float) -> float:
