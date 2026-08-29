@@ -76,17 +76,32 @@ def generate_report(
     strategy: str,
     duration: float | None = None,
     convexity: float | None = None,
+    dva: float = 0.0,
+    fva: float = 0.0,
+    mva: float = 0.0,
+    kva: float = 0.0,
 ) -> str:
-    """Human-readable text summary of the valuation and strategy signal."""
-    fair_value_with_cva = model_price - cva
+    """Human-readable text summary of the valuation and strategy signal.
+
+    ``dva``/``fva``/``mva``/``kva`` default to 0.0 so a CVA-only caller
+    (e.g. ``examples/run_demo.py``) doesn't need to change; when supplied,
+    the total adjustment nets all five the same way
+    ``xva.suite.compute_xva_suite`` does: ``cva - dva + fva + mva + kva``.
+    """
+    total_adjustment = cva - dva + fva + mva + kva
+    fair_value_with_xva = model_price - total_adjustment
     lines = [
-        "=== CVA Bond Analytics Engine — Valuation Report ===",
+        "=== XVA Bond Analytics Engine — Valuation Report ===",
         f"Bond: face={bond.face_value:.2f}, coupon={bond.coupon_rate:.2%} "
         f"(freq={bond.coupon_freq}/yr), maturity={bond.maturity_date.isoformat()}",
         "",
         f"Model price (risk-free):      {model_price:10.4f}",
         f"CVA:                          {cva:10.4f}",
-        f"Model fair value (with CVA):  {fair_value_with_cva:10.4f}",
+        f"DVA:                          {dva:10.4f}",
+        f"FVA:                          {fva:10.4f}",
+        f"MVA:                          {mva:10.4f}",
+        f"KVA:                          {kva:10.4f}",
+        f"Model fair value (all-in XVA): {fair_value_with_xva:10.4f}",
         f"Market price:                 {market_price:10.4f}",
     ]
     if duration is not None:

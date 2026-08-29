@@ -103,12 +103,12 @@ buy-side look:
 | Tab | What it does |
 |---|---|
 | Overview | Description and a pipeline-status readout (Bond Input / Benchmark Curve / Simulation, plus the final classification once available). |
-| Bond Input | Issuer, coupon, maturity, frequency, face value, market price, credit spread/rating; "Validate Bond" runs `data_interface.validate_bond_spec`. |
+| Bond Input | Issuer, coupon, maturity, frequency, face value, market price, credit spread/rating, and — in "Advanced settings" — the bank's own recovery rate/spread (for DVA); "Validate Bond" runs `data_interface.validate_bond_spec`. |
 | Benchmark Curve | Risk-free (bundled `data/sample_curve.csv`), issuer (falls back to risk-free — no live source yet), or a custom CSV upload; "Build Curve" runs `curve_builder.bootstrap_zero_curve`. |
-| Simulation Settings | Hull-White `a`/`sigma`, Monte Carlo path count, time step; "Run Simulation" runs the full pricing → exposure → CVA → mispricing pipeline. |
-| Results Dashboard | Curve comparison, valuation (fair value with/without CVA vs. market price), expected exposure profile, a per-time-step CVA breakdown (`xva.cva.cva_breakdown`), and the strategy suggestion. |
+| Simulation Settings | Hull-White `a`/`sigma`, Monte Carlo path count, time step, funding spread, capital hurdle rate, and (in an advanced expander) the MVA/KVA proxy assumptions; "Run Simulation" calls `xva.suite.compute_xva_suite` for the full pricing → exposure → XVA → mispricing pipeline. |
+| Results Dashboard | Curve comparison, valuation (all-in fair value vs. market price), EE(t)/ENE(t) exposure profile, an XVA breakdown (KPI row, a components bar chart, and a per-time-step detail table for each of CVA/DVA/FVA/MVA/KVA), and the strategy suggestion. |
 
-The dashboard currently only wires up CVA end-to-end (DVA/FVA/MVA/KVA exist in the backend as of this round but aren't in the UI yet — a follow-up).
+The full suite is wired end-to-end in the dashboard now (CVA, DVA, FVA, MVA, KVA all shown), reusing `xva.suite.compute_xva_suite` directly rather than re-deriving any of the five adjustments in the UI layer.
 
 A "↺ Reset" button in the top bar clears all session state back to
 defaults. Two spec items aren't implemented in the backend yet and are
@@ -194,7 +194,6 @@ headlessly.
   (`rate_model.HullWhiteModel.from_market_calibration`)
 - Real IM/capital models to replace the MVA/KVA proxies (SIMM, SA-CCR)
 - XVA sensitivities (IR01, CS01) via bump-and-reprice
-- DVA/FVA/MVA/KVA in the Streamlit dashboard (backend-only so far)
 - A FastAPI service wrapping `xva.suite.compute_xva_suite` as a versioned,
   authenticated HTTP API, so this engine is pluggable into other
   products (e.g. RAH) as a standalone dependency rather than a library

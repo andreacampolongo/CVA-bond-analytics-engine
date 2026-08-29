@@ -31,7 +31,7 @@ def app():
 
 def test_home_loads_without_exception(app):
     assert not app.exception
-    assert any("CVA" in m.value for m in app.markdown)
+    assert any("XVA" in m.value for m in app.markdown)
 
 
 def test_guarded_tabs_show_instructions_before_prerequisites(app):
@@ -63,7 +63,10 @@ def test_full_pipeline_flow_reaches_results_dashboard(app):
 
     # Results Dashboard KPI cards are rendered as raw HTML (st.markdown), not
     # st.metric, so check the underlying session-state values instead.
-    assert app.session_state["cva_total"] is not None
+    xva_result = app.session_state["xva_result"]
+    assert xva_result is not None
+    assert xva_result.cva is not None
+    assert xva_result.total_adjustment is not None
     assert app.session_state["mispricing_result"] is not None
 
 

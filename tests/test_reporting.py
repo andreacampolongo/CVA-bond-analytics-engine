@@ -57,7 +57,40 @@ def test_generate_report_contains_key_figures():
         duration=4.2,
         convexity=20.1,
     )
-    assert "CVA Bond Analytics Engine" in report
+    assert "XVA Bond Analytics Engine" in report
     assert "98.0" in report or "98.00" in report
     assert strategy in report
     assert mispricing.signal in report
+
+
+def test_generate_report_with_full_xva_breakdown():
+    bond = BondSpec(
+        face_value=100.0,
+        coupon_rate=0.04,
+        coupon_freq=2,
+        issue_date=date(2024, 1, 1),
+        maturity_date=date(2029, 1, 1),
+    )
+    cva, dva, fva, mva, kva = 15.0, 2.0, 4.0, 0.5, 5.0
+    total_adjustment = cva - dva + fva + mva + kva
+    model_price = 100.0
+    mispricing = detect_mispricing(market_price=80.0, fair_value=model_price - total_adjustment)
+    strategy = suggest_strategy(mispricing)
+
+    report = generate_report(
+        bond,
+        market_price=80.0,
+        model_price=model_price,
+        cva=cva,
+        mispricing=mispricing,
+        strategy=strategy,
+        dva=dva,
+        fva=fva,
+        mva=mva,
+        kva=kva,
+    )
+
+    for label in ("CVA:", "DVA:", "FVA:", "MVA:", "KVA:"):
+        assert label in report
+    expected_fair_value = model_price - total_adjustment
+    assert f"{expected_fair_value:10.4f}" in report

@@ -11,7 +11,7 @@ import numpy as np
 import plotly.graph_objects as go
 
 from xva_engine.curve_builder import ZeroCurve, zero_rate
-from utils import ACCENT, BG, GRID, MUTED, MUTED_2, ORANGE
+from utils import ACCENT, BG, GRID, MUTED, MUTED_2, ORANGE, RED, YELLOW
 
 _LAYOUT_DEFAULTS = dict(
     template="plotly_dark",
@@ -53,7 +53,11 @@ def plotly_curve_chart(curve: ZeroCurve) -> go.Figure:
     )
 
 
-def plotly_exposure_chart(time_grid: np.ndarray, expected_exposure: np.ndarray) -> go.Figure:
+def plotly_exposure_chart(
+    time_grid: np.ndarray,
+    expected_exposure: np.ndarray,
+    expected_negative_exposure: np.ndarray | None = None,
+) -> go.Figure:
     fig = go.Figure()
     fig.add_trace(
         go.Scatter(
@@ -66,10 +70,45 @@ def plotly_exposure_chart(time_grid: np.ndarray, expected_exposure: np.ndarray) 
             fillcolor="rgba(59,130,246,0.12)",
         )
     )
+    if expected_negative_exposure is not None:
+        fig.add_trace(
+            go.Scatter(
+                x=time_grid,
+                y=expected_negative_exposure,
+                mode="lines",
+                name="Expected Negative Exposure ENE(t)",
+                line=dict(color=RED, width=2.5),
+                fill="tozeroy",
+                fillcolor="rgba(239,68,68,0.12)",
+            )
+        )
     return _dark_layout(
         fig,
         xaxis=dict(title="Time (yrs)", showgrid=False, zeroline=False),
-        yaxis=dict(title="Exposure", showgrid=True, gridcolor=GRID, zeroline=False),
+        yaxis=dict(title="Exposure", showgrid=True, gridcolor=GRID, zeroline=True, zerolinecolor=GRID),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+    )
+
+
+def plotly_xva_components_chart(cva: float, dva: float, fva: float, mva: float, kva: float) -> go.Figure:
+    labels = ["CVA", "DVA", "FVA", "MVA", "KVA"]
+    values = [cva, dva, fva, mva, kva]
+    colors = [RED, ACCENT, ORANGE, YELLOW, MUTED_2]
+
+    fig = go.Figure(
+        go.Bar(
+            x=labels,
+            y=values,
+            marker_color=colors,
+            text=[f"{v:,.2f}" for v in values],
+            textposition="outside",
+        )
+    )
+    return _dark_layout(
+        fig,
+        xaxis=dict(showgrid=False, zeroline=False),
+        yaxis=dict(title="Value", showgrid=True, gridcolor=GRID, zeroline=False),
+        showlegend=False,
     )
 
 

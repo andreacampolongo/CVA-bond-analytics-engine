@@ -1,4 +1,4 @@
-"""CVA Bond Analytics Engine — single-page Streamlit dashboard.
+"""XVA Bond Analytics Engine — single-page Streamlit dashboard.
 
 Navigation is a top bar (native st.tabs(), CSS-styled) rather than the
 default sidebar; the dark palette and component patterns (topbar, KPI
@@ -16,7 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pandas as pd
 import streamlit as st
-from charts import plotly_curve_chart, plotly_exposure_chart, plotly_valuation_bar_chart
+from charts import (
+    plotly_curve_chart,
+    plotly_exposure_chart,
+    plotly_valuation_bar_chart,
+    plotly_xva_components_chart,
+)
 from utils import (
     ACCENT,
     GREEN,
@@ -35,19 +40,17 @@ from utils import (
 )
 
 from xva_engine.bond_pricing import build_cashflow_schedule, duration_convexity, price_bond
-from xva_engine.credit_model import build_credit_curve
 from xva_engine.curve_builder import bootstrap_zero_curve, discount_factor, zero_rate
 from xva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_csv, validate_bond_spec
-from xva_engine.exposure_engine import compute_value_profile, expected_exposure
 from xva_engine.mispricing_engine import BUY, SELL_OR_HEDGE, detect_mispricing, fair_value, suggest_strategy
 from xva_engine.rate_model import HullWhiteModel
 from xva_engine.reporting import generate_report
-from xva_engine.xva.cva import cva_breakdown
+from xva_engine.xva.suite import compute_xva_suite
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 FREQ_MAP = {"Annual": 1, "Semiannual": 2, "Quarterly": 4}
 
-st.set_page_config(page_title="CVA Bond Analytics Engine", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="XVA Bond Analytics Engine", layout="wide", initial_sidebar_state="collapsed")
 init_session_state()
 inject_css()
 
@@ -56,7 +59,7 @@ inject_css()
 # ═══════════════════════════════════════════════════════════════
 st.markdown(
     '<div class="cva-topbar">'
-    '<span class="cva-wordmark">CVA</span>'
+    '<span class="cva-wordmark">XVA</span>'
     '<span class="cva-tagline">Bond Analytics Engine — buy-side risk workflow</span>'
     "</div>",
     unsafe_allow_html=True,
@@ -99,8 +102,19 @@ with tab_map["Bond Input"]:
 
     with st.expander("Advanced settings"):
         valuation_date = st.date_input("Pricing / valuation date", value=date.today())
-        recovery_rate = st.number_input("Recovery rate (LGD assumption)", min_value=0.0, max_value=0.95, value=0.40, step=0.05)
+        recovery_rate = st.number_input(
+            "Counterparty recovery rate (LGD assumption)", min_value=0.0, max_value=0.95, value=0.40, step=0.05
+        )
         day_count = st.selectbox("Day count convention", ["ACT/365", "30/360"])
+
+        st.markdown("###### Bank's own credit (for DVA)")
+        own_col1, own_col2 = st.columns(2)
+        with own_col1:
+            own_recovery_rate = st.number_input(
+                "Own recovery rate", min_value=0.0, max_value=0.95, value=0.45, step=0.05
+            )
+        with own_col2:
+            own_spread_bps = st.number_input("Own credit spread (bps)", min_value=0.0, value=80.0, step=5.0)
 
     st.divider()
 
@@ -122,6 +136,9 @@ with tab_map["Bond Input"]:
             st.session_state.bond_spec = bond_spec
             st.session_state.market_price = market_price
             st.session_state.credit_inputs = CreditInputs(recovery_rate=recovery_rate, flat_spread=spread)
+            st.session_state.own_credit_inputs = CreditInputs(
+                recovery_rate=own_recovery_rate, flat_spread=own_spread_bps / 10_000
+            )
             st.session_state.bond_validated = True
             st.session_state.simulation_done = False  # inputs changed: invalidate stale results
             st.success(
@@ -215,11 +232,32 @@ with tab_map["Simulation Settings"]:
             n_paths = st.slider(
                 "Number of Monte Carlo paths", min_value=500, max_value=20000, value=st.session_state.n_paths, step=500
             )
+            funding_spread_bps = st.number_input(
+                "Funding spread (bps)", min_value=0.0, value=st.session_state.funding_spread * 10_000, step=5.0
+            )
         with col2:
             hw_sigma = st.number_input(
                 "Volatility (sigma)", min_value=0.0001, value=st.session_state.hw_sigma, step=0.001, format="%.4f"
             )
             time_step_choice = st.selectbox("Time step", ["Monthly", "Quarterly"], index=1)
+            capital_hurdle_pct = st.number_input(
+                "Capital hurdle rate (%)", min_value=0.0, value=st.session_state.capital_hurdle_rate * 100, step=0.5
+            )
+
+        with st.expander("Advanced XVA proxy assumptions"):
+            st.caption(
+                "MVA/KVA use simplified proxies (a flat multiple of expected exposure), not a real "
+                "SIMM/SA-CCR model -- see `xva.mva`/`xva.kva`."
+            )
+            proxy_col1, proxy_col2 = st.columns(2)
+            with proxy_col1:
+                im_multiplier = st.number_input(
+                    "Initial margin multiplier", min_value=0.0, value=st.session_state.im_multiplier, step=0.01
+                )
+            with proxy_col2:
+                capital_ratio = st.number_input(
+                    "Capital ratio", min_value=0.0, value=st.session_state.capital_ratio, step=0.01
+                )
 
         st.divider()
 
@@ -228,7 +266,10 @@ with tab_map["Simulation Settings"]:
                 bond = st.session_state.bond_spec
                 curve = st.session_state.zero_curve
                 credit_inputs = st.session_state.credit_inputs
+                own_credit_inputs = st.session_state.own_credit_inputs
                 market_price = st.session_state.market_price
+                funding_spread = funding_spread_bps / 10_000
+                capital_hurdle_rate = capital_hurdle_pct / 100
 
                 cashflows = build_cashflow_schedule(bond)
                 model_price = price_bond(cashflows, curve)
@@ -239,26 +280,25 @@ with tab_map["Simulation Settings"]:
                 steps_per_year = 12 if time_step_choice == "Monthly" else 4
                 n_steps = max(int(round(maturity_years * steps_per_year)), 1)
                 time_grid, rate_paths = hw_model.simulate_paths(n_paths=n_paths, n_steps=n_steps, T=maturity_years, seed=42)
-                exposure = compute_value_profile(bond, hw_model, rate_paths, time_grid)
-                ee = expected_exposure(exposure)
 
-                survival_curve = build_credit_curve(credit_inputs)
-                lgd = 1.0 - credit_inputs.recovery_rate
-                cva_legs = cva_breakdown(ee, time_grid, survival_curve, curve, lgd)
-                cva_total = sum(leg.contribution for leg in cva_legs)
+                xva_result = compute_xva_suite(
+                    bond, curve, hw_model, rate_paths, time_grid,
+                    counterparty_credit=credit_inputs,
+                    own_credit=own_credit_inputs,
+                    funding_spread=funding_spread,
+                    capital_hurdle_rate=capital_hurdle_rate,
+                    im_multiplier=im_multiplier,
+                    capital_ratio=capital_ratio,
+                )
 
-                fv_with_cva = fair_value(bond, curve, xva_adjustment=cva_total)
-                mispricing = detect_mispricing(market_price, fv_with_cva, threshold_pct=0.01)
+                fv_with_xva = fair_value(bond, curve, xva_adjustment=xva_result.total_adjustment)
+                mispricing = detect_mispricing(market_price, fv_with_xva, threshold_pct=0.01)
                 strategy_text = suggest_strategy(mispricing)
 
                 st.session_state.update(
-                    time_grid=time_grid,
-                    expected_exposure=ee,
-                    survival_curve=survival_curve,
-                    cva_total=cva_total,
-                    cva_legs=cva_legs,
+                    xva_result=xva_result,
                     model_price=model_price,
-                    fair_value_with_cva=fv_with_cva,
+                    fair_value_with_xva=fv_with_xva,
                     duration=duration,
                     convexity=convexity,
                     mispricing_result=mispricing,
@@ -268,6 +308,10 @@ with tab_map["Simulation Settings"]:
                     n_paths=n_paths,
                     time_step_choice=time_step_choice,
                     model_choice=model_choice,
+                    funding_spread=funding_spread,
+                    capital_hurdle_rate=capital_hurdle_rate,
+                    im_multiplier=im_multiplier,
+                    capital_ratio=capital_ratio,
                     simulation_done=True,
                 )
             st.success("Simulation completed.")
@@ -286,12 +330,12 @@ with tab_map["Results Dashboard"]:
         curve = st.session_state.zero_curve
         market_price = st.session_state.market_price
         model_price = st.session_state.model_price
-        fv_with_cva = st.session_state.fair_value_with_cva
-        cva_total = st.session_state.cva_total
+        fv_with_xva = st.session_state.fair_value_with_xva
         mispricing = st.session_state.mispricing_result
-        time_grid = st.session_state.time_grid
-        ee = st.session_state.expected_exposure
-        cva_legs = st.session_state.cva_legs
+        xva_result = st.session_state.xva_result
+        time_grid = xva_result.time_grid
+        ee = xva_result.expected_exposure
+        ene = xva_result.expected_negative_exposure
 
         issuer_label = st.session_state.issuer or "unnamed issuer"
         st.caption(f"{issuer_label} — {bond.coupon_rate:.2%} coupon, maturing {bond.maturity_date.isoformat()}")
@@ -316,8 +360,8 @@ with tab_map["Results Dashboard"]:
         st.markdown("### B. Bond Valuation")
         gap_color = GREEN if mispricing.signal == BUY else RED if mispricing.signal == SELL_OR_HEDGE else MUTED_2
         cards = (
-            kpi_html("Fair value (no CVA)", format_money(model_price, 2))
-            + kpi_html("Fair value (with CVA)", format_money(fv_with_cva, 2), color=ACCENT)
+            kpi_html("Fair value (risk-free)", format_money(model_price, 2))
+            + kpi_html("Fair value (all-in XVA)", format_money(fv_with_xva, 2), color=ACCENT)
             + kpi_html("Market price", format_money(market_price, 2))
             + kpi_html(
                 "Mispricing gap", format_money(mispricing.gap, 2), color=gap_color,
@@ -326,7 +370,7 @@ with tab_map["Results Dashboard"]:
         )
         st.markdown(f'<div class="kpi-row">{cards}</div>', unsafe_allow_html=True)
         st.plotly_chart(
-            plotly_valuation_bar_chart(market_price, model_price, fv_with_cva),
+            plotly_valuation_bar_chart(market_price, model_price, fv_with_xva),
             width="stretch",
             key="valuation_bar_chart",
         )
@@ -338,28 +382,99 @@ with tab_map["Results Dashboard"]:
 
         # --- C) Exposure profile ---
         st.markdown("### C. Exposure Profile")
-        st.plotly_chart(plotly_exposure_chart(time_grid, ee), width="stretch", key="exposure_chart")
-        exposure_df = pd.DataFrame({"Time (yrs)": time_grid, "Expected exposure": ee})
+        st.caption("EE(t): expected positive exposure (drives CVA). ENE(t): expected negative exposure (drives DVA/FVA).")
+        st.plotly_chart(plotly_exposure_chart(time_grid, ee, ene), width="stretch", key="exposure_chart")
+        exposure_df = pd.DataFrame({"Time (yrs)": time_grid, "EE(t)": ee, "ENE(t)": ene})
         st.dataframe(exposure_df, hide_index=True, width="stretch", height=250)
 
-        # --- D) CVA breakdown ---
-        st.markdown("### D. CVA Breakdown")
-        legs_df = pd.DataFrame(
-            [
-                {
-                    "t_start": leg.t_start,
-                    "t_end": leg.t_end,
-                    "EE(t)": leg.expected_exposure,
-                    "ΔPD(t)": leg.default_prob,
-                    "DF(t)": leg.discount_factor,
-                    "LGD": leg.lgd,
-                    "Contribution": leg.contribution,
-                }
-                for leg in cva_legs
-            ]
+        # --- D) XVA breakdown ---
+        st.markdown("### D. XVA Breakdown")
+        xva_cards = (
+            kpi_html("CVA", format_money(xva_result.cva, 4), color=RED)
+            + kpi_html("DVA", format_money(xva_result.dva, 4), color=ACCENT)
+            + kpi_html("FVA", format_money(xva_result.fva, 4))
+            + kpi_html("MVA", format_money(xva_result.mva, 4))
+            + kpi_html("KVA", format_money(xva_result.kva, 4))
+            + kpi_html("Total adjustment", format_money(xva_result.total_adjustment, 4), color=ACCENT)
         )
-        st.dataframe(legs_df, hide_index=True, width="stretch", height=250)
-        st.markdown(f'<div class="kpi-row">{kpi_html("Total CVA", format_money(cva_total, 4))}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="kpi-row">{xva_cards}</div>', unsafe_allow_html=True)
+        st.plotly_chart(
+            plotly_xva_components_chart(xva_result.cva, xva_result.dva, xva_result.fva, xva_result.mva, xva_result.kva),
+            width="stretch",
+            key="xva_components_chart",
+        )
+
+        with st.expander("CVA breakdown detail"):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "t_start": leg.t_start, "t_end": leg.t_end, "EE(t)": leg.expected_exposure,
+                            "ΔPD(t)": leg.default_prob, "DF(t)": leg.discount_factor, "LGD": leg.lgd,
+                            "Contribution": leg.contribution,
+                        }
+                        for leg in xva_result.cva_legs
+                    ]
+                ),
+                hide_index=True, width="stretch", height=250,
+            )
+        with st.expander("DVA breakdown detail"):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "t_start": leg.t_start, "t_end": leg.t_end, "ENE(t)": leg.expected_negative_exposure,
+                            "ΔPD_own(t)": leg.default_prob, "DF(t)": leg.discount_factor, "LGD_own": leg.lgd,
+                            "Contribution": leg.contribution,
+                        }
+                        for leg in xva_result.dva_legs
+                    ]
+                ),
+                hide_index=True, width="stretch", height=250,
+            )
+        with st.expander("FVA breakdown detail"):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "t_start": leg.t_start, "t_end": leg.t_end,
+                            "Net funding exposure": leg.net_funding_exposure, "Funding spread": leg.funding_spread,
+                            "DF(t)": leg.discount_factor, "Year fraction": leg.year_fraction,
+                            "Contribution": leg.contribution,
+                        }
+                        for leg in xva_result.fva_legs
+                    ]
+                ),
+                hide_index=True, width="stretch", height=250,
+            )
+        with st.expander("MVA breakdown detail"):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "t_start": leg.t_start, "t_end": leg.t_end, "Initial margin": leg.initial_margin,
+                            "Funding spread": leg.funding_spread, "DF(t)": leg.discount_factor,
+                            "Year fraction": leg.year_fraction, "Contribution": leg.contribution,
+                        }
+                        for leg in xva_result.mva_legs
+                    ]
+                ),
+                hide_index=True, width="stretch", height=250,
+            )
+        with st.expander("KVA breakdown detail"):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "t_start": leg.t_start, "t_end": leg.t_end, "Capital": leg.capital,
+                            "Hurdle rate": leg.hurdle_rate, "DF(t)": leg.discount_factor,
+                            "Year fraction": leg.year_fraction, "Contribution": leg.contribution,
+                        }
+                        for leg in xva_result.kva_legs
+                    ]
+                ),
+                hide_index=True, width="stretch", height=250,
+            )
 
         # --- E) Strategy suggestion ---
         st.markdown("### E. Strategy Suggestion")
@@ -381,11 +496,15 @@ with tab_map["Results Dashboard"]:
                     bond,
                     market_price,
                     model_price,
-                    cva_total,
+                    xva_result.cva,
                     mispricing,
                     st.session_state.strategy_text,
                     st.session_state.duration,
                     st.session_state.convexity,
+                    dva=xva_result.dva,
+                    fva=xva_result.fva,
+                    mva=xva_result.mva,
+                    kva=xva_result.kva,
                 ),
                 language=None,
             )
@@ -403,9 +522,10 @@ with tab_map["Overview"]:
     st.markdown("## Overview")
     st.markdown(
         "This tool prices a fixed-rate bond against a benchmark curve, simulates a Hull-White "
-        "short-rate process to build the bond's exposure profile, computes a Credit Valuation "
-        "Adjustment (CVA) for counterparty risk, and compares the resulting fair value to the "
-        "observed market price to flag mispricing and suggest a strategy.\n\n"
+        "short-rate process to build the bond's exposure profile, computes the full XVA suite "
+        "(CVA, DVA, FVA, MVA, KVA) for counterparty, own-credit, funding and capital costs, and "
+        "compares the resulting fair value to the observed market price to flag mispricing and "
+        "suggest a strategy.\n\n"
         "Work through the tabs above in order: **Bond Input → Benchmark Curve → Simulation "
         "Settings**, then view the **Results Dashboard**."
     )
