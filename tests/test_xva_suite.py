@@ -6,7 +6,9 @@ import pytest
 from xva_engine.credit_model import build_credit_curve
 from xva_engine.curve_builder import bootstrap_zero_curve
 from xva_engine.data_interface import BondSpec, CreditInputs, load_curve_from_dict
+from xva_engine.bond_pricing import build_cashflow_schedule, price_bond
 from xva_engine.exposure_engine import compute_value_profile, expected_exposure, expected_negative_exposure
+from xva_engine.mispricing_engine import fair_value
 from xva_engine.rate_model import HullWhiteModel
 from xva_engine.xva.cva import compute_cva
 from xva_engine.xva.dva import compute_dva
@@ -71,7 +73,7 @@ def test_xva_suite_total_adjustment_formula(curve, bond, simulation):
         funding_spread=0.004, capital_hurdle_rate=0.07,
     )
 
-    expected_total = -result.cva + result.dva - result.fva - result.mva - result.kva
+    expected_total = result.cva - result.dva + result.fva + result.mva + result.kva
     assert result.total_adjustment == pytest.approx(expected_total)
 
 
@@ -123,3 +125,26 @@ def test_xva_suite_nonnegative_components_except_fva(curve, bond, simulation):
     assert result.dva >= 0.0
     assert result.mva >= 0.0
     assert result.kva >= 0.0
+
+
+def test_xva_suite_total_adjustment_lowers_fair_value_below_risk_free_price(curve, bond, simulation):
+    """Economic sanity check, not just an algebraic identity against the
+    same formula: for a plain bullet bond (an asset for its whole life, so
+    DVA ~ 0) with a real counterparty spread and positive funding/capital
+    costs, the all-in fair value must come out *below* the risk-free
+    price, not above it. This is the check that would have caught a sign
+    error in how ``total_adjustment`` combines the five components."""
+    model, rate_paths, time_grid = simulation
+    counterparty_credit = CreditInputs(recovery_rate=0.4, flat_spread=0.02)
+    own_credit = CreditInputs(recovery_rate=0.4, flat_spread=0.01)
+
+    result = compute_xva_suite(
+        bond, curve, model, rate_paths, time_grid, counterparty_credit, own_credit,
+        funding_spread=0.005, capital_hurdle_rate=0.08,
+    )
+
+    risk_free_price = price_bond(build_cashflow_schedule(bond), curve)
+    fv = fair_value(bond, curve, xva_adjustment=result.total_adjustment)
+
+    assert result.total_adjustment > 0.0
+    assert fv < risk_free_price

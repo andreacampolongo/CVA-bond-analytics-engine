@@ -20,7 +20,7 @@ def fair_value(bond: BondSpec, curve: ZeroCurve, xva_adjustment: float = 0.0) ->
     adjustment (0.0 if the counterparty/funding/capital frictions are
     ignored). ``xva_adjustment`` is subtracted, so pass a single CVA value,
     or ``xva.suite.XvaSuiteResult.total_adjustment`` -- computed there as
-    ``-cva + dva - fva - mva - kva`` -- to net every adjustment in one go."""
+    ``cva - dva + fva + mva + kva`` -- to net every adjustment in one go."""
     cashflows = build_cashflow_schedule(bond)
     return price_bond(cashflows, curve) - xva_adjustment
 

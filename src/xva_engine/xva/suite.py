@@ -35,7 +35,7 @@ class XvaSuiteResult:
     fva: float
     mva: float
     kva: float
-    total_adjustment: float  # -cva + dva - fva - mva - kva (subtract from risk-free value)
+    total_adjustment: float  # cva - dva + fva + mva + kva; subtract this from the risk-free value
 
     cva_legs: list[CvaLeg]
     dva_legs: list[DvaLeg]
@@ -95,7 +95,11 @@ def compute_xva_suite(
     kva_legs = kva_breakdown(capital_profile, time_grid, capital_hurdle_rate, discount_curve)
     kva = sum(leg.contribution for leg in kva_legs)
 
-    total_adjustment = -cva + dva - fva - mva - kva
+    # Fair value = risk-free value - CVA + DVA - FVA - MVA - KVA, so the
+    # single amount to *subtract* from the risk-free value (matching
+    # mispricing_engine.fair_value's xva_adjustment convention) is the
+    # negation of that: CVA - DVA + FVA + MVA + KVA.
+    total_adjustment = cva - dva + fva + mva + kva
 
     return XvaSuiteResult(
         time_grid=time_grid,
